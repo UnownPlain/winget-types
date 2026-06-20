@@ -21,6 +21,7 @@ itertools = { version = "0.15", default-features = false }
 jiff = { version = "0.2", default-features = false, optional = true }
 package-family-name = { version = "4", default-features = false }
 serde = { version = "1", default-features = false, features = ["alloc", "derive"], optional = true }
+serde-saphyr = { version = "2.1.0", default-features = false, features = ["serialize", "comments"], optional = true }
 sha2 = { version = "0.11", default-features = false }
 smallvec = { version = "1", default-features = false, features = ["union"] }
 thiserror = { version = "2", default-features = false }
@@ -42,6 +43,7 @@ serde = [
     "time?/serde-human-readable",
     "url/serde"
 ]
+serde-saphyr = ["serde", "dep:serde-saphyr"]
 std = [
     "dep:camino",
     "bitflags/std",
@@ -61,3 +63,6 @@ indoc = "2"
 rstest = "0.29"
 rustc-hash = { version = "2", default-features = false }
 serde_yaml = { package = "yaml_serde", version = "0.10" }
+
+[patch.crates-io]
+serde-saphyr = { git = "https://github.com/UnownPlain/serde-saphyr.git", branch = "anthelion" }
