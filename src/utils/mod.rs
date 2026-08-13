@@ -1,5 +1,7 @@
 mod generic_manifest;
 pub mod language_tag;
+#[cfg(feature = "std")]
+pub mod name_normalization;
 #[cfg(feature = "serde")]
 mod named_flags;
 #[cfg(feature = "serde")]
