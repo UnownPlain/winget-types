@@ -3,6 +3,8 @@ mod empty_as_none;
 mod generic_manifest;
 /// The [`LanguageTag`](crate::LanguageTag) type.
 pub mod language_tag;
+#[cfg(feature = "std")]
+pub mod name_normalization;
 #[cfg(feature = "serde")]
 mod null_as_default;
 mod relative_dirs;

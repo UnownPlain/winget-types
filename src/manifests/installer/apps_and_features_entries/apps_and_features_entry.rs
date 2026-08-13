@@ -1,6 +1,8 @@
 use core::fmt;
 
 use super::DisplayVersion;
+#[cfg(feature = "std")]
+use crate::utils::name_normalization::normalize_name;
 use crate::{BoundedString, Manifest, installer::InstallerType, locale::DefaultLocaleManifest};
 
 /// The values that Windows Apps & Features shows for an installed package.
@@ -104,12 +106,26 @@ impl AppsAndFeaturesEntry {
 
     /// Removes values that are equivalent to their respective value in the default locale manifest.
     ///
+    /// With the `std` feature enabled, display names are compared using winget-cli's name
+    /// normalization algorithm. Without `std`, display names are compared exactly.
+    ///
     /// `AppsAndFeaturesEntry` field -> default locale field:
     /// - Display name -> Package name
     /// - Publisher -> Publisher
     /// - Display version -> Package version
     pub fn deduplicate(&mut self, default_locale_manifest: &DefaultLocaleManifest) {
-        if self.display_name.as_deref() == Some(default_locale_manifest.package_name.as_str()) {
+        if self.display_name.as_deref().is_some_and(|display_name| {
+            #[cfg(feature = "std")]
+            {
+                display_name == default_locale_manifest.package_name.as_str()
+                    || normalize_name(display_name)
+                        == normalize_name(default_locale_manifest.package_name.as_str())
+            }
+            #[cfg(not(feature = "std"))]
+            {
+                display_name == default_locale_manifest.package_name.as_str()
+            }
+        }) {
             self.display_name = None;
         }
 
@@ -139,5 +155,43 @@ impl fmt::Debug for AppsAndFeaturesEntry {
             .field("UpgradeCode", &self.upgrade_code)
             .field("InstallerType", &self.installer_type)
             .finish()
+    }
+}
+
+#[cfg(all(test, feature = "std"))]
+mod tests {
+    use super::*;
+
+    fn default_locale(publisher: &str) -> DefaultLocaleManifest {
+        DefaultLocaleManifest::new(
+            "Example.Product".parse().unwrap(),
+            "1.0".parse().unwrap(),
+            "en-US".parse().unwrap(),
+            publisher.parse().unwrap(),
+            "Example Product".parse().unwrap(),
+            "MIT".parse().unwrap(),
+            "An example product".parse().unwrap(),
+        )
+    }
+
+    #[rstest::rstest]
+    #[case("Example Product version 2.1.7", true)]
+    #[case("Example Product (Preview) arm64", true)]
+    #[case("Different Product", false)]
+    fn deduplicate_compares_normalized_display_names(
+        #[case] display_name: &str,
+        #[case] equivalent: bool,
+    ) {
+        let mut entry = AppsAndFeaturesEntry {
+            display_name: Some(display_name.parse().unwrap()),
+            product_code: Some("{PRODUCT-CODE}".parse().unwrap()),
+            ..Default::default()
+        };
+        entry.deduplicate(&default_locale("Example"));
+        assert_eq!(
+            entry.display_name.as_deref(),
+            (!equivalent).then_some(display_name)
+        );
+        assert_eq!(entry.product_code.as_deref(), Some("{PRODUCT-CODE}"));
     }
 }
