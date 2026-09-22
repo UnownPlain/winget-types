@@ -46,3 +46,38 @@ impl NestedInstallerFiles {
         }
     }
 }
+
+#[cfg(all(test, feature = "serde"))]
+mod tests {
+    use rstest::rstest;
+
+    use super::NestedInstallerFiles;
+
+    #[rstest]
+    #[case("app/bin/app.exe", r"app\bin\app.exe")]
+    #[case(r"app\bin/app.exe", r"app\bin\app.exe")]
+    #[case(r"app\bin\app.exe", r"app\bin\app.exe")]
+    #[case("app/./bin/../app.exe/", r"app\app.exe")]
+    #[case("app//bin/app.exe", r"app\bin\app.exe")]
+    #[case(".", ".")]
+    fn nested_installer_files_serialize_windows_paths(#[case] input: &str, #[case] expected: &str) {
+        let file = NestedInstallerFiles::new(input.parse().unwrap());
+        let yaml = serde_yaml::to_string(&file).unwrap();
+        assert_eq!(
+            yaml.trim_end(),
+            alloc::format!("RelativeFilePath: {expected}")
+        );
+
+        #[cfg(feature = "serde-saphyr")]
+        assert_eq!(
+            serde_yaml::from_str::<NestedInstallerFiles>(&serde_saphyr::to_string(&file).unwrap())
+                .unwrap()
+                .relative_file_path
+                .as_str(),
+            expected
+        );
+
+        let decoded: NestedInstallerFiles = serde_yaml::from_str(&yaml).unwrap();
+        assert_eq!(decoded.relative_file_path.as_str(), expected);
+    }
+}

@@ -5,7 +5,8 @@ use crate::{Path, PathBuf};
 
 /// A Windows path with from 1 to `MAX` characters, for a path that the manifest schema limits.
 ///
-/// It dereferences to a [`Path`] for reading.
+/// It dereferences to a [`Path`] for reading. Manifest serialization normalizes the Windows
+/// path while preserving the original spelling in memory.
 ///
 /// # Examples
 ///
@@ -19,7 +20,7 @@ use crate::{Path, PathBuf};
 /// # Ok::<(), LengthError>(())
 /// ```
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(try_from = "PathBuf"))]
 #[repr(transparent)]
 pub struct BoundedPath<const MAX: usize>(PathBuf);
@@ -71,6 +72,21 @@ impl<const MAX: usize> BoundedPath<MAX> {
     #[inline]
     pub fn into_inner(self) -> PathBuf {
         self.0
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<const MAX: usize> BoundedPath<MAX> {
+    pub(crate) fn normalized(&self) -> Self {
+        // A path such as "." can normalize to an empty string, which the schema forbids.
+        Self::new(self.as_path().normalize()).unwrap_or_else(|_| self.clone())
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<const MAX: usize> serde::Serialize for BoundedPath<MAX> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.normalized().0.serialize(serializer)
     }
 }
 

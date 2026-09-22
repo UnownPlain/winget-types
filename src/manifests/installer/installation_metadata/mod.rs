@@ -127,3 +127,68 @@ impl InstallationMetadata {
         self.default_install_location.is_none() && self.files.is_empty()
     }
 }
+
+#[cfg(all(test, feature = "serde"))]
+mod tests {
+    use rstest::rstest;
+
+    use super::{InstallationMetadata, installed_file::InstalledFile};
+    use crate::BoundedPath;
+
+    #[rstest]
+    #[case(
+        "C:/Program Files/App",
+        "bin/app.exe",
+        r"C:\Program Files\App",
+        r"bin\app.exe"
+    )]
+    #[case(
+        r"C:\Program Files/App",
+        r"bin/app.exe",
+        r"C:\Program Files\App",
+        r"bin\app.exe"
+    )]
+    #[case(
+        r"C:\Program Files\App",
+        r"bin\app.exe",
+        r"C:\Program Files\App",
+        r"bin\app.exe"
+    )]
+    fn installation_metadata_serializes_windows_paths(
+        #[case] location: &str,
+        #[case] file: &str,
+        #[case] expected_location: &str,
+        #[case] expected_file: &str,
+    ) {
+        let metadata = InstallationMetadata::new(
+            BoundedPath::new(location).unwrap(),
+            [InstalledFile::new(file.parse().unwrap())],
+        );
+        let yaml = serde_yaml::to_string(&metadata).unwrap();
+        let expected = alloc::format!(
+            "DefaultInstallLocation: {expected_location}\nFiles:\n- RelativeFilePath: {expected_file}\n"
+        );
+        assert_eq!(yaml, expected);
+
+        #[cfg(feature = "serde-saphyr")]
+        assert_eq!(serde_saphyr::to_string(&metadata).unwrap(), expected);
+
+        let decoded: InstallationMetadata = serde_yaml::from_str(&yaml).unwrap();
+        assert_eq!(
+            decoded.default_install_location.unwrap().as_str(),
+            expected_location
+        );
+        let decoded_file: &str = decoded.files.first().unwrap().relative_file_path.as_str();
+        assert_eq!(decoded_file, expected_file);
+    }
+
+    #[test]
+    fn absent_install_location_stays_omitted() {
+        assert_eq!(
+            serde_yaml::to_string(&InstallationMetadata::default())
+                .unwrap()
+                .trim_end(),
+            "{}"
+        );
+    }
+}
