@@ -2,7 +2,7 @@ use core::fmt;
 
 use super::DisplayVersion;
 #[cfg(feature = "std")]
-use crate::utils::name_normalization::normalize_name;
+use crate::utils::name_normalization::{normalize_name, normalize_publisher};
 use crate::{BoundedString, Manifest, installer::InstallerType, locale::DefaultLocaleManifest};
 
 /// The values that Windows Apps & Features shows for an installed package.
@@ -106,8 +106,8 @@ impl AppsAndFeaturesEntry {
 
     /// Removes values that are equivalent to their respective value in the default locale manifest.
     ///
-    /// With the `std` feature enabled, display names are compared using winget-cli's name
-    /// normalization algorithm. Without `std`, display names are compared exactly.
+    /// With the `std` feature enabled, display names and publishers are compared using
+    /// winget-cli's respective normalization algorithms. Without `std`, they are compared exactly.
     ///
     /// `AppsAndFeaturesEntry` field -> default locale field:
     /// - Display name -> Package name
@@ -129,7 +129,18 @@ impl AppsAndFeaturesEntry {
             self.display_name = None;
         }
 
-        if self.publisher.as_deref() == Some(default_locale_manifest.publisher.as_str()) {
+        if self.publisher.as_deref().is_some_and(|publisher| {
+            #[cfg(feature = "std")]
+            {
+                publisher == default_locale_manifest.publisher.as_str()
+                    || normalize_publisher(publisher)
+                        == normalize_publisher(default_locale_manifest.publisher.as_str())
+            }
+            #[cfg(not(feature = "std"))]
+            {
+                publisher == default_locale_manifest.publisher.as_str()
+            }
+        }) {
             self.publisher = None;
         }
 
@@ -172,6 +183,29 @@ mod tests {
             "MIT".parse().unwrap(),
             "An example product".parse().unwrap(),
         )
+    }
+
+    #[rstest::rstest]
+    #[case("dataflare", "Dataflare", true)]
+    #[case("Example LLC Tools", "Example", true)]
+    #[case("Other Publisher", "Example", false)]
+    #[case("Example Tools", "Example", false)]
+    fn deduplicate_compares_normalized_publishers(
+        #[case] arp_publisher: &str,
+        #[case] locale_publisher: &str,
+        #[case] equivalent: bool,
+    ) {
+        let mut entry = AppsAndFeaturesEntry {
+            publisher: Some(arp_publisher.parse().unwrap()),
+            product_code: Some("{PRODUCT-CODE}".parse().unwrap()),
+            ..Default::default()
+        };
+        entry.deduplicate(&default_locale(locale_publisher));
+        assert_eq!(
+            entry.publisher.as_deref(),
+            (!equivalent).then_some(arp_publisher)
+        );
+        assert_eq!(entry.product_code.as_deref(), Some("{PRODUCT-CODE}"));
     }
 
     #[rstest::rstest]
