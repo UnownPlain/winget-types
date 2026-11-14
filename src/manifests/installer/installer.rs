@@ -110,6 +110,7 @@ pub struct Installer {
     #[cfg_attr(
         feature = "serde",
         serde(
+            serialize_with = "super::nested::installer_files::serialize_nested_files",
             skip_serializing_if = "BoundedSet::is_empty",
             default,
             deserialize_with = "crate::utils::deserialize_null_as_default"
