@@ -199,7 +199,8 @@ pub struct InstallerManifest {
         serde(
             skip_serializing_if = "BTreeSet::is_empty",
             default,
-            deserialize_with = "crate::utils::deserialize_null_as_default"
+            deserialize_with = "crate::utils::deserialize_null_as_default",
+            serialize_with = "crate::path_serde::serialize_nested_files"
         )
     )]
     pub nested_installer_files: BTreeSet<NestedInstallerFiles>,
@@ -848,7 +849,8 @@ pub struct Installer {
         serde(
             skip_serializing_if = "BTreeSet::is_empty",
             default,
-            deserialize_with = "crate::utils::deserialize_null_as_default"
+            deserialize_with = "crate::utils::deserialize_null_as_default",
+            serialize_with = "crate::path_serde::serialize_nested_files"
         )
     )]
     pub nested_installer_files: BTreeSet<NestedInstallerFiles>,
