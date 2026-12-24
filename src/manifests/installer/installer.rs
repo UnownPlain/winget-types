@@ -12,15 +12,47 @@ use super::{
 };
 use crate::{BoundedSet, BoundedString, LanguageTag, Sha256String, url::HttpUrl};
 
+/// Installer fields collected before the architecture, URL or hash is known.
+///
+/// Missing values are omitted when serialized. Use [`PartialInstaller::complete`] to
+/// supply the three values required by an [`InstallerManifest`].
+pub type PartialInstaller = Installer<Option<Architecture>, Option<HttpUrl>, Option<Sha256String>>;
+
+#[cfg(feature = "serde")]
+mod field {
+    pub trait Field: serde::Serialize {
+        fn is_missing(&self) -> bool {
+            false
+        }
+    }
+
+    impl Field for super::Architecture {}
+    impl Field for super::HttpUrl {}
+    impl Field for super::Sha256String {}
+
+    impl<T: serde::Serialize> Field for Option<T> {
+        fn is_missing(&self) -> bool {
+            self.is_none()
+        }
+    }
+}
+
 /// One installer of a package version, such as the one for a particular architecture.
 ///
 /// A value that the installer doesn't set is inherited from the root of its
 /// [`InstallerManifest`]. A field that's `true` or `false` is an `Option<bool>`, as `Some(false)`
 /// replaces a root value of `true` and `None` inherits it.
-#[derive(Clone, Debug, Eq, PartialEq, Hash)]
+/// Use [`PartialInstaller`] when some of the required fields are still unknown.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "serde", serde(rename_all = "PascalCase"))]
-pub struct Installer {
+#[cfg_attr(
+    feature = "serde",
+    serde(
+        rename_all = "PascalCase",
+        bound(serialize = "A: field::Field, U: field::Field, H: field::Field")
+    )
+)]
+pub struct Installer<A = Architecture, U = HttpUrl, H = Sha256String> {
     /// The locale for an installer *not* the package meta-data.
     ///
     /// Some installers are compiled with locale or language specific properties. If this key is
@@ -66,7 +98,11 @@ pub struct Installer {
     /// The Windows Package Manager will attempt to determine the best architecture to use. If
     /// emulation is available and the native hardware architecture does not have a supported
     /// installer, the emulated architecture may be used.
-    pub architecture: Architecture,
+    #[cfg_attr(
+        feature = "serde",
+        serde(skip_serializing_if = "field::Field::is_missing")
+    )]
+    pub architecture: A,
 
     /// The installer type for the package.
     ///
@@ -137,14 +173,26 @@ pub struct Installer {
     pub scope: Option<Scope>,
 
     /// The URL to download the installer.
-    #[cfg_attr(feature = "serde", serde(rename = "InstallerUrl"))]
-    pub url: HttpUrl,
+    #[cfg_attr(
+        feature = "serde",
+        serde(
+            rename = "InstallerUrl",
+            skip_serializing_if = "field::Field::is_missing"
+        )
+    )]
+    pub url: U,
 
     /// The SHA 256 hash for the installer. It is used to confirm the installer has not been
     /// modified. The Windows Package Manager will compare the hash in the manifest with the
     /// calculated hash of the installer after it has been downloaded.
-    #[cfg_attr(feature = "serde", serde(rename = "InstallerSha256"))]
-    pub sha256: Sha256String,
+    #[cfg_attr(
+        feature = "serde",
+        serde(
+            rename = "InstallerSha256",
+            skip_serializing_if = "field::Field::is_missing"
+        )
+    )]
+    pub sha256: H,
 
     /// The signature file (AppxSignature.p7x) inside an MSIX installer. It is used to provide
     /// streaming install for MSIX packages.
@@ -447,6 +495,59 @@ pub struct Installer {
     pub desired_state_configuration: Option<DesiredStateConfiguration>,
 }
 
+impl PartialInstaller {
+    /// Creates a manifest installer with the supplied architecture, URL and SHA-256.
+    /// These replace any values set for those fields during analysis.
+    #[must_use]
+    pub fn complete(
+        self,
+        architecture: Architecture,
+        url: HttpUrl,
+        sha256: Sha256String,
+    ) -> Installer {
+        Installer {
+            locale: self.locale,
+            platform: self.platform,
+            minimum_os_version: self.minimum_os_version,
+            architecture,
+            r#type: self.r#type,
+            nested_installer_type: self.nested_installer_type,
+            nested_installer_files: self.nested_installer_files,
+            scope: self.scope,
+            url,
+            sha256,
+            signature_sha256: self.signature_sha256,
+            install_modes: self.install_modes,
+            switches: self.switches,
+            return_codes: self.return_codes,
+            upgrade_behavior: self.upgrade_behavior,
+            commands: self.commands,
+            protocols: self.protocols,
+            file_extensions: self.file_extensions,
+            dependencies: self.dependencies,
+            package_family_name: self.package_family_name,
+            product_code: self.product_code,
+            capabilities: self.capabilities,
+            markets: self.markets,
+            aborts_terminal: self.aborts_terminal,
+            release_date: self.release_date,
+            install_location_required: self.install_location_required,
+            require_explicit_upgrade: self.require_explicit_upgrade,
+            display_install_warnings: self.display_install_warnings,
+            unsupported_os_architectures: self.unsupported_os_architectures,
+            unsupported_arguments: self.unsupported_arguments,
+            apps_and_features_entries: self.apps_and_features_entries,
+            elevation_requirement: self.elevation_requirement,
+            installation_metadata: self.installation_metadata,
+            download_command_prohibited: self.download_command_prohibited,
+            repair_behavior: self.repair_behavior,
+            archive_binaries_depend_on_path: self.archive_binaries_depend_on_path,
+            authentication: self.authentication,
+            desired_state_configuration: self.desired_state_configuration,
+        }
+    }
+}
+
 impl Installer {
     /// Creates an installer from the values that the manifest schema requires, with no other values
     /// set.
@@ -470,46 +571,7 @@ impl Installer {
     /// ```
     #[must_use]
     pub fn new(architecture: Architecture, url: HttpUrl, sha256: Sha256String) -> Self {
-        Self {
-            locale: None,
-            platform: EnumSet::empty(),
-            minimum_os_version: None,
-            architecture,
-            r#type: None,
-            nested_installer_type: None,
-            nested_installer_files: BoundedSet::default(),
-            scope: None,
-            url,
-            sha256,
-            signature_sha256: None,
-            install_modes: EnumSet::empty(),
-            switches: Switches::default(),
-            return_codes: ReturnCodes::new(),
-            upgrade_behavior: None,
-            commands: BoundedSet::default(),
-            protocols: BoundedSet::default(),
-            file_extensions: BoundedSet::default(),
-            dependencies: Dependencies::default(),
-            package_family_name: None,
-            product_code: None,
-            capabilities: Capabilities::default(),
-            markets: None,
-            aborts_terminal: None,
-            release_date: None,
-            install_location_required: None,
-            require_explicit_upgrade: None,
-            display_install_warnings: None,
-            unsupported_os_architectures: EnumSet::empty(),
-            unsupported_arguments: EnumSet::empty(),
-            apps_and_features_entries: AppsAndFeaturesEntries::default(),
-            elevation_requirement: None,
-            installation_metadata: InstallationMetadata::default(),
-            download_command_prohibited: None,
-            repair_behavior: None,
-            archive_binaries_depend_on_path: None,
-            authentication: None,
-            desired_state_configuration: None,
-        }
+        PartialInstaller::default().complete(architecture, url, sha256)
     }
 
     /// Returns the nested installer type for a ZIP, or the installer type for any other installer.
@@ -680,13 +742,13 @@ impl Installer {
     }
 }
 
-impl PartialOrd for Installer {
+impl<A: Ord, U: Ord, H: Ord> PartialOrd for Installer<A, U, H> {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         Some(self.cmp(other))
     }
 }
 
-impl Ord for Installer {
+impl<A: Ord, U: Ord, H: Ord> Ord for Installer<A, U, H> {
     fn cmp(&self, other: &Self) -> Ordering {
         macro_rules! compare_keys {
             ($($field:ident),* $(,)?) => {{
@@ -798,6 +860,28 @@ mod tests {
         ];
         installers.sort_unstable();
         assert_eq!(installers, [msix, zip, arm64_msix, arm64_zip]);
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn partial_installer_omits_missing_fields_until_completed() {
+        use super::PartialInstaller;
+
+        let yaml = "InstallerType: zip\n";
+        let partial: PartialInstaller = serde_yaml::from_str(yaml).unwrap();
+        assert_eq!(serde_yaml::to_string(&partial).unwrap(), yaml);
+        assert!(serde_yaml::from_str::<Installer>(yaml).is_err());
+
+        let expected = Installer {
+            r#type: Some(InstallerType::Zip),
+            ..new_installer(Architecture::Arm64)
+        };
+        let complete =
+            partial.complete(expected.architecture, expected.url.clone(), expected.sha256);
+        assert_eq!(complete, expected);
+        let yaml = serde_yaml::to_string(&complete).unwrap();
+        let partial: PartialInstaller = serde_yaml::from_str(&yaml).unwrap();
+        assert_eq!(serde_yaml::to_string(&partial).unwrap(), yaml);
     }
 
     #[cfg(feature = "serde")]

@@ -52,7 +52,7 @@ pub use expected_return_code::ExpectedReturnCode;
 pub use file_extension::{FileExtension, FileExtensionError};
 pub use install_mode::InstallMode;
 pub use installation_metadata::{InstallationMetadata, InstalledFile, InstalledFileType};
-pub use installer::Installer;
+pub use installer::{Installer, PartialInstaller};
 pub use installer_return_code::{InstallerReturnCode, InstallerSuccessCode};
 pub use installer_type::{InstallerType, ParseInstallerTypeError};
 pub use manifest::InstallerManifest;
